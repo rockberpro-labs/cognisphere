@@ -1,7 +1,7 @@
 ---
 name: vault
-description: Sets up only your own per-project vault in ~/Cognisphere/Projects/, in a folder named after the project (Agent/ workspace and Human/ notes, plus read access to ~/Cognisphere/Shared), and the gitignored local configuration that points the agent at it, without touching the repo's harness. Use when the user asks to set up, add, create or restore their vault, when a teammate joins a repo that already has the cognisphere harness, when the repo's harness belongs to someone else, after /cognisphere:harness, or when /cognisphere:update or /cognisphere:read reports that no vault is set up. With --project <dir>, points a sub-project folder at the root's vault. Only creates what is missing; never overwrites.
-argument-hint: "[--project <dir>]"
+description: Sets up only your own per-project vault in ~/Cognisphere/Projects/, in a folder named after the project (Agent/ workspace and Human/ notes, plus read access to ~/Cognisphere/Shared), and the gitignored local configuration that points the agent at it, without touching the repo's harness. Use when the user asks to set up, add, create or restore their vault, when a teammate joins a repo that already has the cognisphere harness, when the repo's harness belongs to someone else, after /cognisphere:harness, or when /cognisphere:update or /cognisphere:read reports that no vault is set up. With --project <dir>, points a sub-project folder at the root's vault. With --off, pauses the vault for this repo (its hooks stop writing, nothing is deleted); with --on, brings it back. Only creates what is missing; never overwrites.
+argument-hint: "[--project <dir>] [--off | --on]"
 ---
 
 # vault
@@ -14,6 +14,33 @@ the three local files that point the agent at it. The vault is personal: each pe
 a repo runs this, or doesn't. It never writes what git tracks. **Every step only creates
 what is missing**: what already exists stays exactly as it is, and the report says which
 was which. `/cognisphere:install` runs these steps after `/cognisphere:harness`'s (D31).
+
+## Switch — `--off` / `--on`
+
+`--off` or `--on` in `$ARGUMENTS` → only this section runs; no survey round, no
+questions, nothing seeded or created (D53). It is the reversible way to stop the vault's
+hooks in one repo, without uninstalling: `/cognisphere:uninstall` is the definitive one.
+
+```bash
+cd "$(git rev-parse --show-toplevel)" || exit 1   # not a git repo → stop and say so
+bash "${PLUGIN_ROOT}/scripts/vault-switch.sh" off   # off | on | status
+```
+
+`vault-switch.sh off` moves `AGENTS.local.md` § Agent workspace, the section that names
+the vault, into a stash inside `.git/`, and leaves a one-line placeholder. Every vault
+hook looks for that line, so they all go quiet immediately; the vault, the local
+settings and the other sections stay. `on` puts the section back byte for byte. Both are
+idempotent. Exit codes:
+
+- **3** — no vault is configured here (in an own-repo sub-project, run it at the root:
+  the root's file covers it). Point at `/cognisphere:vault`.
+- **4** — `--on`, but the stash is gone (`.git/` was cleaned): remove the placeholder
+  section from `AGENTS.local.md`, then run `scripts/configure.sh` as step 2 does to
+  write the section again.
+
+Report the state, and that the agent loads `AGENTS.local.md` at the start of a session:
+**restart it** for `--off` to also stop the agent reading the vault, and for `--on` to
+read it again. Then stop.
 
 ## 0. Preflight
 

@@ -234,5 +234,94 @@ git config user.email t@t && git config user.name t && git add -f AGENTS.local.m
 bash "$S/style.sh" auto >/dev/null 2>&1; r=$?
 ok "style: tracked file stops"        '[ $r = 4 ] && grep -qxF "$(cat "$styles/tutor.md")" AGENTS.local.md'
 
+# merge-json.pl --remove (D53): takes out what the template has, keeps the rest, drops what
+# it empties, deletes a file left as {}.
+j="$tmp/rm.json"; printf '{\n  "keep": 1,\n  "permissions": {\n    "allow": ["Bash(git status:*)", "Bash(mine:*)"],\n    "deny": ["Bash(git add -A:*)"]\n  }\n}\n' > "$j"
+printf '{ "permissions": { "allow": ["Bash(git status:*)"], "deny": ["Bash(git add -A:*)"] } }\n' > "$tmp/rm-tpl.json"
+out="$(perl "$S/merge-json.pl" --remove "$j" "$tmp/rm-tpl.json")"
+ok "remove: what the template has"   '! grep -q "git status" "$j" && grep -q "Bash(mine:\*)" "$j" && grep -q "\"keep\": 1" "$j"'
+ok "remove: an emptied key is dropped" '! grep -q "\"deny\"" "$j" && printf "%s" "$out" | grep -q "^removed"'
+out="$(perl "$S/merge-json.pl" --remove "$j" "$tmp/rm-tpl.json")"
+ok "remove: a rerun changes nothing"  '[ -z "$out" ]'
+printf '{ "permissions": { "allow": ["Bash(git status:*)"] } }\n' > "$j"
+out="$(perl "$S/merge-json.pl" --remove "$j" "$tmp/rm-tpl.json")"
+ok "remove: an emptied file is deleted" '[ ! -e "$j" ] && printf "%s" "$out" | grep -q "^deleted"'
+ok "remove: a missing file is fine"   'perl "$S/merge-json.pl" --remove "$j" "$tmp/rm-tpl.json" >/dev/null'
+
+# vault-switch (D53): off silences vault_of (every hook starts from it), on restores the
+# file byte for byte; the stash lives in .git/.
+. "$S/../io.github.rockberpro-labs.cognisphere/hooks/vault-of.sh"
+sw="$tmp/sw"; mkdir -p "$sw" && cd "$sw" && git init -q && git config user.email t@t && git config user.name t || exit 1
+echo "# Mine" > CLAUDE.md
+bash "$S/scaffold.sh" >/dev/null; bash "$S/guards.sh" >/dev/null
+bash "$S/configure.sh" sw "$S/../templates/styles/auto.md" >/dev/null; bash "$S/seed-vault.sh" sw >/dev/null
+stash="$(git rev-parse --git-path cognisphere/agent-workspace.md)"; cp AGENTS.local.md "$tmp/sw-before.md"
+ok "switch: status on, vault found"   '[ "$(bash "$S/vault-switch.sh" status)" = on ] && [ "$(vault_of "$sw")" = "$HOME/Cognisphere/Projects/sw" ]'
+out="$(bash "$S/vault-switch.sh" on)"
+ok "switch: on when on is a no-op"    'printf "%s" "$out" | grep -qx "already on" && cmp -s AGENTS.local.md "$tmp/sw-before.md"'
+bash "$S/vault-switch.sh" off >/dev/null; r=$?
+ok "switch off: no vault for the hooks" '[ $r = 0 ] && [ "$(bash "$S/vault-switch.sh" status)" = off ] && [ -z "$(vault_of "$sw")" ] && [ -f "$stash" ]'
+ok "switch off: the rest is kept"     'grep -q "^## Working style" AGENTS.local.md && ! grep -q "Agent/00 Home.md" AGENTS.local.md && [ -d "$HOME/Cognisphere/Projects/sw/Agent" ]'
+out="$(bash "$S/vault-switch.sh" off)"
+ok "switch: off twice keeps the stash" 'printf "%s" "$out" | grep -qx "already off" && grep -q "Agent/00 Home.md" "$stash"'
+bash "$S/vault-switch.sh" on >/dev/null; r=$?
+ok "switch on: byte for byte"         '[ $r = 0 ] && cmp -s AGENTS.local.md "$tmp/sw-before.md" && [ ! -e "$stash" ] && [ "$(vault_of "$sw")" = "$HOME/Cognisphere/Projects/sw" ]'
+printf '# T\n\n## Agent workspace\n\n- The vault for this project is `/x/Projects/q`.\n- b\n\n## Other\n\nz\n' > AGENTS.local.md; cp AGENTS.local.md "$tmp/sw-mid.md"
+bash "$S/vault-switch.sh" off >/dev/null; mid_off="$(grep -c '^## ' AGENTS.local.md)"; bash "$S/vault-switch.sh" on >/dev/null
+ok "switch: a section in the middle"  '[ "$mid_off" = 2 ] && cmp -s AGENTS.local.md "$tmp/sw-mid.md"'
+printf '# T\n\n## Agent workspace\n\n- The vault for this project is `/x/Projects/q`.\n- b\n## Other\n\nz\n' > AGENTS.local.md; cp AGENTS.local.md "$tmp/sw-mid2.md"
+bash "$S/vault-switch.sh" off >/dev/null; bash "$S/vault-switch.sh" on >/dev/null
+ok "switch: a section with no blank line after" 'cmp -s AGENTS.local.md "$tmp/sw-mid2.md"'
+bash "$S/vault-switch.sh" off >/dev/null; rm -f "$stash"
+bash "$S/vault-switch.sh" on >/dev/null 2>&1; r=$?
+ok "switch on without a stash exits 4" '[ $r = 4 ]'
+cp "$tmp/sw-before.md" AGENTS.local.md; rm -f "$stash"
+printf '# Nothing\n' > "$tmp/none.md"; n="$tmp/sw-none"; mkdir -p "$n" && cd "$n" && git init -q
+bash "$S/vault-switch.sh" off >/dev/null 2>&1; r=$?
+ok "switch: no vault configured exits 3" '[ $r = 3 ]'
+cd "$sw"
+
+# uninstall (D53): unvault, unconfigure, unscaffold.
+out="$(bash "$S/unvault.sh" --print)"
+ok "unvault --print names the vault"  'printf "%s\n" "$out" | grep -qx "vault=$HOME/Cognisphere/Projects/sw" && [ -d "$HOME/Cognisphere/Projects/sw" ]'
+bash "$S/vault-switch.sh" off >/dev/null
+ok "unvault finds it switched off"    'bash "$S/unvault.sh" --print | grep -qx "vault=$HOME/Cognisphere/Projects/sw"'
+bash "$S/vault-switch.sh" on >/dev/null
+printf -- '- The vault for this project is `/tmp/elsewhere`.\n' > "$tmp/elsewhere.md"; cp AGENTS.local.md "$tmp/sw-keep.md"; cp "$tmp/elsewhere.md" AGENTS.local.md
+bash "$S/unvault.sh" >/dev/null 2>&1; r=$?
+ok "unvault refuses a path outside Projects/" '[ $r = 4 ]'
+cp "$tmp/sw-keep.md" AGENTS.local.md
+out="$(bash "$S/unconfigure.sh")"; r=$?
+ok "unconfigure exits 0"              '[ $r = 0 ]'
+ok "unconfigure: the local files go"  '[ ! -e AGENTS.local.md ] && [ ! -L CLAUDE.local.md ] && [ ! -e .agents/settings.local.json ]'
+ok "unconfigure keeps the vault"      '[ -d "$HOME/Cognisphere/Projects/sw/Agent" ]'
+ok "unconfigure keeps the harness"    '[ -f .agents/hooks/guard.sh ] && [ -f .agents/settings.json ]'
+out="$(bash "$S/unconfigure.sh")"; r=$?
+ok "unconfigure rerun changes nothing" '[ $r = 0 ] && [ -z "$out" ]'
+echo "# Notes" > .agents/memory/note.md; printf '# Mine\n\n## Memory Catalog\n\n- note\n\n## Other\n\nkeep\n' >> AGENTS.md
+bash "$S/unscaffold.sh" >/dev/null; r=$?
+ok "unscaffold: guard, entries, rule" '[ $r = 0 ] && [ ! -e .agents/hooks ] && ! grep -q "guard.sh\|git add" .agents/settings.json 2>/dev/null && [ ! -e .agents/rules/memory.md ]'
+ok "unscaffold: the notes stay"       '[ -f .agents/memory/note.md ] && grep -q "^## Memory Catalog" AGENTS.md && [ -d .agents ] && [ -L .claude ]'
+ok "unscaffold: .gitignore lines go"  '! grep -q "local.md" .gitignore'
+out="$(bash "$S/unscaffold.sh" --content)"
+ok "unscaffold --content: the notes go" '[ ! -e .agents ] && [ ! -L .claude ] && ! grep -q "Memory Catalog" AGENTS.md && grep -q "^## Other" AGENTS.md && [ -f AGENTS.md ] && [ -L CLAUDE.md ]'
+cp "$tmp/sw-keep.md" AGENTS.local.md   # unvault runs before unconfigure: the line names the vault
+bash "$S/unvault.sh" >/dev/null; r=$?
+ok "unvault removes the vault"        '[ $r = 0 ] && [ ! -e "$HOME/Cognisphere/Projects/sw" ] && [ -d "$HOME/Cognisphere/Shared" ]'
+
+# uninstall keeps what is the maintainer's: an edited working style, a foreign key in the
+# local settings, and an untouched repo layer's .git/info/exclude lines go.
+sw="$tmp/sw2"; mkdir -p "$sw/.agents/rules" && cd "$sw" && git init -q && git config user.email t@t && git config user.name t || exit 1
+echo "# Theirs" > AGENTS.md; echo rule > .agents/rules/x.md; git add -A && git commit -qm harness
+bash "$S/configure.sh" sw2 "$tmp/style" >/dev/null
+perl -0pi -e 's/\{/{\n  "model": "mine",/' .claude/settings.local.json
+bash "$S/unconfigure.sh" >/dev/null; r=$?
+ok "unconfigure: edited style kept"   '[ $r = 0 ] && grep -q "The agent writes code." AGENTS.local.md && ! grep -q "^## Agent workspace\|^## Repo layer" AGENTS.local.md && [ -L CLAUDE.local.md ]'
+ok "unconfigure: foreign keys kept"   'grep -q "\"model\": \"mine\"" .claude/settings.local.json && ! grep -q Cognisphere .claude/settings.local.json'
+echo '{ "model": "mine" }' > .claude/settings.local.json; printf '{ broken' > "$tmp/broken.json"
+cp "$tmp/broken.json" .claude/settings.local.json
+bash "$S/unconfigure.sh" >/dev/null 2>&1; r=$?
+ok "unconfigure: invalid JSON exits 2" '[ $r = 2 ] && [ "$(cat .claude/settings.local.json)" = "{ broken" ]'
+
 echo "failures=$fails"
 [ "$fails" -eq 0 ]

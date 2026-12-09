@@ -4,6 +4,18 @@ What changed in each release of cognisphere. Versions follow
 [semver](https://semver.org/); the reasoning behind each change is in
 [docs/decisions.md](docs/decisions.md), referenced as `Dnn`.
 
+## 0.26.0 — 2026-12-09
+
+### Added
+
+- `/cognisphere:vault --off` and `--on` pause and resume the vault in one repo: every
+  vault hook goes quiet, nothing is deleted, and `--on` restores `AGENTS.local.md` byte
+  for byte (D53).
+- `/cognisphere:uninstall [--vault] [--harness [--content]]` removes cognisphere from a
+  repo in layers: the local link to the vault always, the vault folder and the versioned
+  harness on request, asking first and never staging or committing (D53).
+- `merge-json.pl --remove`, the reverse of the merge, for the uninstall.
+
 ## 0.25.0 — 2026-11-26
 
 ### Changed
