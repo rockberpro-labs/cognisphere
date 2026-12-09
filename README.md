@@ -166,7 +166,8 @@ drive; it helps when asked and takes the wheel when you hand it over) or as your
 ```
 /cognisphere:install                 # harness + vault, asked in one round
 /cognisphere:harness                 # only the versioned repo layer
-/cognisphere:vault                   # only your vault and its local configuration
+/cognisphere:vault [--off | --on]    # only your vault and its local configuration; --off pauses its hooks in this repo, --on brings them back
+/cognisphere:uninstall [--vault] [--harness [--content]]  # removes the local link; with flags also the vault folder, the versioned harness (asks first)
 /cognisphere:update [module | --note <path> | --index | --catalog]  # maintains the harness; with a module, note, the index or the catalog, just that one
 /cognisphere:read <note> [request]   # reads a vault note you copied in Obsidian
 /cognisphere:auto                    # working style: you give the goal, the agent drives

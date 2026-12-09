@@ -207,6 +207,35 @@ Where the local files go depends on whose harness the repo has:
 Either way `git status` shows nothing new. It stops, writing nothing, if git tracks one
 of those files.
 
+**`--off` / `--on`** pause and resume the vault in one repo, with nothing deleted. The
+vault's hooks all start from the `AGENTS.local.md` line that names the vault, so `--off`
+moves § Agent workspace into a stash inside `.git/` (never tracked) and leaves a
+one-line placeholder: the hooks go quiet at once, and a restarted session no longer
+reads the vault. `--on` puts the section back byte for byte. The vault, the local
+settings and the other sections stay (D53). `/cognisphere:uninstall` is the definitive
+version.
+
+### `/cognisphere:uninstall [--vault] [--harness [--content]] [--project <dir>]`
+
+Removes cognisphere from a repo in layers, listing what it will remove and asking
+first. Only you can run it (the agent never starts it), and it never stages or commits.
+
+- **Always — the local link:** § Agent workspace and § Repo layer of `AGENTS.local.md`
+  (§ Working style too, unless you edited it), the vault's entries in
+  `settings.local.json` (other keys stay; an empty file goes), the `.git/info/exclude`
+  lines and the pause stash. The vault's hooks stop at once. The vault is untouched, and
+  `/cognisphere:vault` points the repo at it again.
+- **`--vault`:** deletes `~/Cognisphere/Projects/<project>/`, notes included. Asks with
+  the folder's size and file count; outside git, so nothing brings it back. Never
+  touches `~/Cognisphere/Shared/`.
+- **`--harness`:** the repo's versioned layer, a change for the whole team that you
+  review and commit like any other: the guard and its registration, the entries
+  `scaffold.sh` merged into `settings.json`, the anti-drift rule, the `.gitignore` lines
+  for the local files, and `.agents/` with the `.claude` link once nothing else is in
+  it. `AGENTS.md` and the `CLAUDE.md` link stay.
+- **`--harness --content`:** also `.agents/memory/`, the rest of `.agents/rules/` and
+  `AGENTS.md` § Memory Catalog: the team's own notes.
+
 ### `/cognisphere:update [--project <dir>] [module | --note <path> | --index | --catalog]`
 
 With no argument, reviews the versioned harness: structure, settings, memory, rules.
@@ -438,10 +467,18 @@ these steps as a follow-up.
 
 ## Uninstall
 
-Remove the plugin directory with your client's plugin manager.
+Per repo, `/cognisphere:uninstall` removes what cognisphere wrote there, in layers: the
+local link to the vault, then optionally the vault folder (`--vault`) and the versioned
+harness (`--harness`). To only stop the vault's hooks for a while, `/cognisphere:vault
+--off` (and `--on`) keeps everything.
 
-What it wrote stays: `.agents/` and `AGENTS.md` in each repo (versioned, the project's
-own), the local files, and `~/Cognisphere/`. Delete those by hand if you want them gone.
+Then remove the plugin directory with your client's plugin manager. Its hooks act only
+where an `AGENTS.local.md` names a vault, so a repo you uninstalled is not affected
+while the plugin is still installed elsewhere.
+
+Without the command, what the plugin wrote stays: `.agents/` and `AGENTS.md` in each
+repo (versioned, the project's own), the local files, and `~/Cognisphere/`. Delete
+those by hand if you want them gone.
 
 To pin a machine to a release, check out the repository at that release's tag.
 
@@ -466,7 +503,7 @@ the code names them. Filenames stay English everywhere.
 - **`skills/`** — `harness`, `vault` and `update`, each running the steps in its
   `SKILL.md` and reading procedures from `procedures/` on demand (`scaffold`, `memory`,
   `rules`, `review-settings`, `review-memory`, `review-rules`, `vault`, `vault-check`);
-  `install`, which runs `harness` then `vault`; `read`, with no procedure; `auto`,
+  `install`, which runs `harness` then `vault`; `uninstall`, its reverse; `read`, with no procedure; `auto`,
   `copilot` and `tutor`, which share the `style` procedure.
 - **`io.github.rockberpro-labs.cognisphere/hooks/`** — `guard.sh` (the source `/cognisphere:harness` copies into each repo; the
   plugin doesn't run it), and the vault's hooks the plugin runs: `session-log.sh`, `session-start.sh`, `scratch-first.sh`, `scratch-redirect.sh`, `plan-mirror.sh`, with `vault-of.sh` (the nearest `AGENTS.local.md`'s vault, for all five), and one test per guard and hook.
@@ -479,7 +516,9 @@ the code names them. Filenames stay English everywhere.
 - **`scripts/`** — the deterministic steps, so the agent runs them instead of retyping
   them: `scaffold.sh`, `seed-vault.sh`, `configure.sh`, `names.sh`, `link.sh`,
   `repo-layer.sh` (moves a vault-only repo's local files over when the harness is added),
-  `merge-json.pl` (adds missing settings entries, keeps key order), `check-links.pl`,
+  `vault-switch.sh` (pauses and resumes the vault's hooks in a repo), `unconfigure.sh`,
+  `unvault.sh` and `unscaffold.sh` (the layers of `/cognisphere:uninstall`),
+  `merge-json.pl` (adds missing settings entries, keeps key order; `--remove` takes them out), `check-links.pl`,
   `coupling.sh` (how often an area's commits already touch the doc a pointer note adopts),
   `user-settings.pl` (what in the user-level settings runs a guard twice), `guards.sh`
   (copies the guard into a repo and registers it with the team's flags), `target.sh`

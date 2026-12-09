@@ -1355,3 +1355,36 @@ agent may need, which a block would hide. Moving docs during the sweep: repo doc
 the maintainer's; the sweep fixes on a yes and reports the rest. A `progress.md` in the
 repo: it would become the stale doc the sweep exists to catch; the Scratch note is the
 progress file and lives outside git.
+
+
+## D53. A reversible vault switch, and uninstall in layers
+
+*2026-12-09, v0.26.0*
+
+**Decision.** `/cognisphere:vault --off` moves `AGENTS.local.md` § Agent workspace into
+a stash inside `.git/` (`cognisphere/agent-workspace.md`, untracked, per worktree) and
+leaves a one-line placeholder; `--on` restores the section byte for byte. Every vault
+hook starts from `vault_of`, which looks for the line in that section (D51), so `--off`
+silences all five at once, and the agent stops reading the vault instructions at its
+next session. `/cognisphere:uninstall` removes cognisphere in layers, each a flag: the
+local link always (`unconfigure.sh`), the vault folder (`--vault`, `unvault.sh`, run
+first because it reads the path from the line the link layer removes) and the versioned
+harness (`--harness`, `unscaffold.sh`), with the project's own notes and rules only
+under `--content`. It is `disable-model-invocation`, lists what it will remove and asks
+first, and never stages or commits. `merge-json.pl --remove` undoes what the merge
+added, so foreign keys survive.
+
+**Why.** The hooks come from the plugin, global to the client, so there is nothing in
+the repo to switch off but the line they look for. Moving the section keeps the switch
+reversible without a second source of truth, and the stash in `.git/` is never
+tracked, so a pause can't leak into a commit. Uninstall in layers because the pieces
+differ in who owns them: the local link is the user's and reversible, the vault is the
+user's and not, the harness is the team's.
+
+**Rejected.** An environment variable or a flag file the hooks read: five hooks and
+the `vault-of.sh` contract would change, and the agent's own instructions in
+`AGENTS.local.md` would still point at the vault. Commenting the line out in place:
+`vault_named` reads any line that matches, and a comment-marked section would still
+be loaded by the agent. Deleting the section on `--off`: not reversible without
+rerunning configure. One command that removes everything: the vault is outside git
+with no backup, and the harness is the team's.

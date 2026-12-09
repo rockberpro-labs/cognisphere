@@ -1,5 +1,8 @@
 #!/usr/bin/env perl
-# merge-json.pl <file> <template>: add to <file> what <template> has and <file> lacks.
+# merge-json.pl [--remove] <file> <template>: add to <file> what <template> has and <file> lacks.
+# With --remove, the reverse: take out of <file> what <template> has (an array entry
+# compared by content), and drop a key or object that this leaves empty; what <template>
+# doesn't have stays. A <file> left as {} is deleted ("deleted" line). Missing <file>: nothing.
 # Missing keys are added last, objects merge recursively, arrays gain their missing
 # entries (an object entry, such as a hook, compared by content); nothing present is
 # changed, removed or reordered. A missing <file> is created.
@@ -7,7 +10,9 @@
 # Exit 2 when <file> is not valid JSON (file untouched).
 use strict; use warnings; use JSON::PP;
 
+my $remove = (@ARGV && $ARGV[0] eq '--remove') ? shift : 0;
 my ($file, $tpl) = @ARGV;
+exit 0 if $remove && !-e $file;
 sub slurp { open my $h, '<:raw', $_[0] or die "$_[0]: $!\n"; local $/; <$h> }
 my $text = -e $file ? slurp($file) : '{}';
 my $json = JSON::PP->new->allow_nonref;
@@ -60,7 +65,31 @@ sub merge {
     }
   }
 }
-merge($d, $t, '');
+# unmerge: the reverse of merge. Keys that end up empty because of it are dropped.
+sub unmerge {
+  my ($have, $want, $at) = @_;
+  for my $w (@$want) {
+    my ($k, $wv) = @$w;
+    my ($h) = grep { $_->[0] eq $k } @$have;
+    next unless $h;
+    if (ref $h->[1] eq 'O' && ref $wv eq 'O') {
+      my $n = @added; unmerge($h->[1], $wv, "$at$k.");
+      @$have = grep { $_ != $h } @$have if @added > $n && !@{$h->[1]};
+    }
+    elsif (ref $h->[1] eq 'A' && ref $wv eq 'A') {
+      my %gone = map { canon($_) => 1 } @$wv; my $n = @added;
+      for my $e (@{$h->[1]}) { push @added, "$at$k -= " . (ref $e ? canon($e) : $json->decode($e)) if $gone{canon($e)} }
+      @{$h->[1]} = grep { !$gone{canon($_)} } @{$h->[1]};
+      @$have = grep { $_ != $h } @$have if @added > $n && !@{$h->[1]};
+    }
+  }
+}
+if ($remove) {
+  unmerge($d, $t, '');
+  exit 0 unless @added;
+  if (!@$d) { unlink $file or die "$file: $!\n"; print "deleted $file (empty)\n" }
+}
+else { merge($d, $t, '') }
 exit 0 unless @added;
 
 sub out {
@@ -72,7 +101,9 @@ sub out {
   my @e = ref $v eq 'O' ? map { "$i$_->[2]: " . out($_->[1], $i) } @$v : map { $i . out($_, $i) } @$v;
   "$o\n" . join(",\n", @e) . "\n$in$c";
 }
+if (!$remove || @$d) {
 open my $o, '>:raw', "$file.new" or die "$file.new: $!\n";
 print $o out($d, ''), "\n"; close $o or die "$file.new: $!\n";
 rename "$file.new", $file or die "$file: $!\n";
-print "added   $file: $_\n" for @added;
+}
+print(($remove ? "removed " : "added   ") . "$file: $_\n") for @added;
